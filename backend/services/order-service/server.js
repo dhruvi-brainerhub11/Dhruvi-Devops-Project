@@ -45,11 +45,6 @@ app.post('/orders', async (req, res) => {
     const order = new Order(req.body);
     await order.save();
     
-    await producer.send({
-      topic: 'order-events',
-      messages: [{ value: JSON.stringify({ type: 'ORDER_CREATED', data: order }) }]
-    });
-    
     await redisClient.setEx(`order:${order._id}`, 3600, JSON.stringify(order));
     res.status(201).json(order);
   } catch (error) {

@@ -1,0 +1,48 @@
+name: Deploy to GCP Cloud Run
+
+on:
+  push:
+    branches: [ main ]
+
+env:
+  PROJECT_ID: project-dev-496407
+  REGION: asia-south1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Setup Google Cloud
+      uses: google-github-actions/setup-gcloud@v1
+      with:
+        service_account_key: ${{ secrets.GCP_SA_KEY }}
+        project_id: ${{ secrets.GCP_PROJECT_ID }}
+    
+    - name: Configure Docker
+      run: gcloud auth configure-docker
+    
+    - name: Build and Deploy Order Service
+      run: |
+        cd backend/services/order-service
+        gcloud builds submit --tag gcr.io/$PROJECT_ID/order-service
+        gcloud run deploy dhruvi-backend-order-service \
+          --image gcr.io/$PROJECT_ID/order-service \
+          --region $REGION \
+          --platform managed \
+          --allow-unauthenticated \
+          --port 8080
+    
+    - name: Build and Deploy Frontend
+      run: |
+        cd frontend
+        gcloud builds submit --tag gcr.io/$PROJECT_ID/frontend
+        gcloud run deploy dhruvi-frontend \
+          --image gcr.io/$PROJECT_ID/frontend \
+          --region $REGION \
+          --platform managed \
+          --allow-unauthenticated \
+          --port 8080

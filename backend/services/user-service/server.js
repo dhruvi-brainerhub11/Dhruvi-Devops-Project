@@ -24,13 +24,15 @@ const redisClient = redis.createClient({
 });
 redisClient.connect();
 
-// Kafka Producer
-const kafka = new Kafka({
-  clientId: 'user-service',
-  brokers: [process.env.KAFKA_BROKER || 'localhost:9092']
-});
-const producer = kafka.producer();
-producer.connect();
+// Kafka Producer (optional)
+let producer = null;
+if (process.env.KAFKA_BROKER) {
+  const kafka = new Kafka({
+    clientId: 'user-service',
+    brokers: [process.env.KAFKA_BROKER]
+  });
+  producer = kafka.producer();
+  producer.connect().catch(err => console.log('Kafka unavailable, continuing without it'));
 
 // User Schema
 const userSchema = new mongoose.Schema({
@@ -47,11 +49,6 @@ app.post('/users', async (req, res) => {
   try {
     const user = new User(req.body);
     await user.save();
-    
-    await producer.send({
-      topic: 'user-events',
-      messages: [{ value: JSON.stringify({ type: 'USER_CREATED', data: user }) }]
-    });
     
     await redisClient.setEx(`user:${user._id}`, 3600, JSON.stringify(user));
     
