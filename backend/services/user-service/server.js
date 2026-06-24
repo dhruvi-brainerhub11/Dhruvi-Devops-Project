@@ -1,7 +1,6 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const redis = require('redis');
-const { Kafka } = require('kafkajs');
 
 const app = express();
 app.use(express.json());
@@ -13,26 +12,13 @@ app.use((req, res, next) => {
 });
 
 // MongoDB Connection
-mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/userdb', {
-  useNewUrlParser: true,
-  useUnifiedTopology: true
-});
+mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/userdb');
 
 // Redis Client
 const redisClient = redis.createClient({
   url: process.env.REDIS_URI || 'redis://localhost:6379'
 });
-redisClient.connect();
-
-// Kafka Producer (optional)
-let producer = null;
-if (process.env.KAFKA_BROKER) {
-  const kafka = new Kafka({
-    clientId: 'user-service',
-    brokers: [process.env.KAFKA_BROKER]
-  });
-  producer = kafka.producer();
-  producer.connect().catch(err => console.log('Kafka unavailable, continuing without it'));
+redisClient.connect().catch(err => console.log('Redis unavailable'));
 
 // User Schema
 const userSchema = new mongoose.Schema({
@@ -50,7 +36,9 @@ app.post('/users', async (req, res) => {
     const user = new User(req.body);
     await user.save();
     
-    await redisClient.setEx(`user:${user._id}`, 3600, JSON.stringify(user));
+    try {
+      await redisClient.setEx(`user:${user._id}`, 3600, JSON.stringify(user));
+    } catch (err) {}
     
     res.status(201).json(user);
   } catch (error) {
@@ -60,16 +48,24 @@ app.post('/users', async (req, res) => {
 
 app.get('/users/:id', async (req, res) => {
   try {
-    const cached = await redisClient.get(`user:${req.params.id}`);
+    let cached = null;
+    try {
+      cached = await redisClient.get(`user:${req.params.id}`);
+    } catch (err) {}
+    
     if (cached) return res.json(JSON.parse(cached));
     
     const user = await User.findById(req.params.id);
-    if (user) await redisClient.setEx(`user:${user._id}`, 3600, JSON.stringify(user));
+    if (user) {
+      try {
+        await redisClient.setEx(`user:${user._id}`, 3600, JSON.stringify(user));
+      } catch (err) {}
+    }
     res.json(user);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => console.log(`User service running on port ${PORT}`));
